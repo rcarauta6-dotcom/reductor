@@ -58,17 +58,29 @@ func wrapModels(data []any) []map[string]any {
 	out := make([]map[string]any, 0, len(data))
 	for _, d := range data {
 		if mm, ok := d.(map[string]any); ok {
-			id := ""
-			if v, ok := mm["id"].(string); ok {
-				id = v
-			}
-			out = append(out, map[string]any{
-				"id":       id,
-				"object":   "model",
-				"created":  0,
-				"owned_by": "contextgraph",
-			})
+			out = append(out, wrapOneModel(mm))
 		}
 	}
 	return out
+}
+
+func wrapOneModel(mm map[string]any) map[string]any {
+	id := ""
+	if v, ok := mm["id"].(string); ok {
+		id = v
+	}
+	created := 0.0
+	if v, ok := mm["created"].(float64); ok {
+		created = v
+	}
+	owned := "contextgraph"
+	if v, ok := mm["owned_by"].(string); ok && v != "" {
+		owned = v
+	}
+	return map[string]any{
+		"id":       id,
+		"object":   "model",
+		"created":  int64(created),
+		"owned_by": owned,
+	}
 }

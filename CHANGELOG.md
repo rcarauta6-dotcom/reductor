@@ -7,6 +7,7 @@ All notable changes to the `reductor` project will be documented in this file.
 ### Added
 - Endpoint `GET /v1/models` — lista OpenAI-compatível (proxied do upstream com fallback para lista vazia)
 - **Timeout de streaming separado** (`timeout_stream`): adapters agora usam cliente sem `Timeout` global + deadline via contexto, evitando corte de respostas SSE longas
+- **Testes E2E Anthropic** com `httptest`: invoke não-stream, streaming (chunks + usage + único `[DONE]`), listagem de modelos e ponta a ponta via handler HTTP (cliente → proxy → upstream Anthropic fake)
 - **LICENSE** file (MIT) with author attribution
 - **.github/workflows/ci.yml** — GitHub Actions CI/CD pipeline (build, test, vet, release)
 - **Subcomando `version`/`--version`** — exibe hash git via Makefile ldflags
