@@ -27,13 +27,18 @@ func (p *Anthropic) Invoke(ctx context.Context, rawBody []byte) ([]byte, int, er
 		return nil, 0, err
 	}
 
-	if resp.StatusCode >= 400 {
-		// Tenta converter erro Anthropic -> OpenAI
+	if resp.StatusCode >= 500 {
+		// Tenta converter erro Anthropic -> OpenAI para o corpo
 		var ae anthropicErrorResponse
 		if json.Unmarshal(body, &ae) == nil && ae.Type == "error" {
 			body = translateAnthropicError(body)
 		}
 		return body, resp.StatusCode, fmt.Errorf("upstream: %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 400 {
+		// 4xx: o corpo já está no formato de erro OpenAI — repassa com o
+		// status original (mesmo contrato do adapter OpenAI).
+		return translateAnthropicError(body), resp.StatusCode, nil
 	}
 
 	// Traduz resposta Anthropic -> OpenAI
@@ -47,14 +52,17 @@ func (p *Anthropic) Invoke(ctx context.Context, rawBody []byte) ([]byte, int, er
 
 // InvokeStream traduz o corpo OpenAI para Anthropic, depois traduz eventos
 // SSE Anthropic (message_start/content_block_delta/...) para chunks OpenAI
-// antes de entregar ao sink.
+// antes de entregar ao sink. O deadline de stream vem do contexto.
 func (p *Anthropic) InvokeStream(ctx context.Context, rawBody []byte, sink func([]byte)) error {
+	sctx, cancel := streamCtx(ctx, p.StreamTimeout)
+	defer cancel()
+
 	anthropicBody, err := translateOpenAIToAnthropic(rawBody)
 	if err != nil {
 		anthropicBody = rawBody
 	}
 
-	resp, err := p.do(ctx, anthropicBody)
+	resp, err := p.doStream(sctx, anthropicBody)
 	if err != nil {
 		return err
 	}

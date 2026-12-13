@@ -35,6 +35,7 @@ func New(ic *core.InterceptorRequisicao, log *slog.Logger, build string) *Server
 	r := chi.NewRouter()
 	r.Use(withMaxBodyLimit)
 	r.Get("/healthz", s.healthz)
+	r.Get("/v1/models", s.models)
 	r.Post("/v1/chat/completions", s.chat)
 	s.R = r
 	return s

@@ -11,9 +11,9 @@ type Local struct {
 	*OpenAI
 }
 
-// NewLocal monta um provedor local com timeout de não-stream.
-func NewLocal(baseURL string, timeout time.Duration) *Local {
-	return &Local{OpenAI: NewOpenAI("local", baseURL, "", timeout)}
+// NewLocal monta um provedor local com timeouts de não-stream e de stream.
+func NewLocal(baseURL string, timeout, streamTimeout time.Duration) *Local {
+	return &Local{OpenAI: NewOpenAI("local", baseURL, "", timeout, streamTimeout)}
 }
 
 // Name identifica o provedor local.

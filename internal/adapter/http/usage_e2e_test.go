@@ -52,7 +52,7 @@ func TestStreamCapturaUsage(t *testing.T) {
 	log := slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ic := &core.InterceptorRequisicao{
 		Cfg:       &config.Config{Provider: "openai", BaseURL: up.URL + "/v1", Listen: config.DefaultListen},
-		Providers: map[string]core.Provider{"openai": llm.NewOpenAI("openai", up.URL+"/v1", "", 5*time.Second)},
+		Providers: map[string]core.Provider{"openai": llm.NewOpenAI("openai", up.URL+"/v1", "", 5*time.Second, 10*time.Minute)},
 		Pipeline:  core.NoopPipeline{},
 		Log:       log,
 	}
@@ -92,7 +92,7 @@ func TestChatCapturaUsage(t *testing.T) {
 	log := slog.New(slog.NewJSONHandler(buf, nil))
 	ic := &core.InterceptorRequisicao{
 		Cfg:       &config.Config{Provider: "openai", BaseURL: up.URL + "/v1", Listen: config.DefaultListen},
-		Providers: map[string]core.Provider{"openai": llm.NewOpenAI("openai", up.URL+"/v1", "", 5*time.Second)},
+		Providers: map[string]core.Provider{"openai": llm.NewOpenAI("openai", up.URL+"/v1", "", 5*time.Second, 10*time.Minute)},
 		Pipeline:  core.NoopPipeline{},
 		Log:       log,
 	}

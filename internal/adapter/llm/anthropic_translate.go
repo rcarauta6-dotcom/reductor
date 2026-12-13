@@ -435,13 +435,17 @@ type anthropicErrorResponse struct {
 }
 
 func translateAnthropicToOpenAI(raw []byte) ([]byte, error) {
+	// Corpo de erro Anthropic: {"type":"error","error":{...}} — detecta
+	// explicitamente antes de tentar parsear como sucesso.
+	var probe struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &probe); err == nil && probe.Type == "error" {
+		return translateAnthropicError(raw), nil
+	}
+
 	var ar anthropicResponse
 	if err := json.Unmarshal(raw, &ar); err != nil {
-		// tenta erro
-		var ae anthropicErrorResponse
-		if err2 := json.Unmarshal(raw, &ae); err2 == nil && ae.Type == "error" {
-			return translateAnthropicError(raw), nil
-		}
 		return nil, fmt.Errorf("unmarshal anthropic: %w", err)
 	}
 
@@ -538,6 +542,7 @@ type anthropicStreamConverter struct {
 	outputTokens int
 	stopReason   string
 	sentFirst    bool
+	finished     bool
 	toolIndex    int
 	blockToTool  map[int]int
 }
@@ -749,6 +754,11 @@ func (c *anthropicStreamConverter) emitToolCallArgs(index int, partial string) {
 }
 
 func (c *anthropicStreamConverter) finish() {
+	if c.finished {
+		return
+	}
+	c.finished = true
+
 	finish := mapFinishReason(c.stopReason)
 	if finish == "" {
 		finish = "stop"

@@ -11,12 +11,13 @@ import (
 func providerFor(cfg *config.Config) core.Provider {
 	key := cfg.KeyFor(cfg.Provider)
 	nonStream, _ := cfg.NonStreamTimeout()
+	stream, _ := cfg.StreamTimeout()
 	switch cfg.Provider {
 	case "anthropic":
-		return llm.NewAnthropic(key, cfg.BaseURL, nonStream)
+		return llm.NewAnthropic(key, cfg.BaseURL, nonStream, stream)
 	case "local":
-		return llm.NewLocal(cfg.BaseURL, nonStream)
+		return llm.NewLocal(cfg.BaseURL, nonStream, stream)
 	default:
-		return llm.NewOpenAI(cfg.Provider, cfg.BaseURL, key, nonStream)
+		return llm.NewOpenAI(cfg.Provider, cfg.BaseURL, key, nonStream, stream)
 	}
 }

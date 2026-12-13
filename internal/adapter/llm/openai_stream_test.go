@@ -13,7 +13,7 @@ import (
 func TestInvokeStreamPreservesSSEFraming(t *testing.T) {
 	stub := testprovider.New()
 	defer stub.Close()
-	p := NewOpenAI("stub", stub.URL+"/v1", "", 0)
+	p := NewOpenAI("stub", stub.URL+"/v1", "", 0, 0)
 
 	var out bytes.Buffer
 	n := 0

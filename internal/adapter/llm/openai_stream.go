@@ -8,8 +8,12 @@ import (
 )
 
 // InvokeStream repassa e entrega eventos SSE via sink em tempo real.
+// O deadline de stream vem do contexto (config stream timeout quando > 0).
 func (p *OpenAI) InvokeStream(ctx context.Context, rawBody []byte, sink func([]byte)) error {
-	resp, err := p.do(ctx, rawBody)
+	sctx, cancel := streamCtx(ctx, p.StreamTimeout)
+	defer cancel()
+
+	resp, err := p.doStream(sctx, rawBody)
 	if err != nil {
 		return err
 	}

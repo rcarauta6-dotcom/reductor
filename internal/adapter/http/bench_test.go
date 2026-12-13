@@ -22,7 +22,7 @@ func TestP95PassThrough(t *testing.T) {
 	log := logging.New("error")
 	ic := &core.InterceptorRequisicao{
 		Cfg:       &config.Config{Provider: "openai", BaseURL: stub.URL + "/v1", Listen: config.DefaultListen},
-		Providers: map[string]core.Provider{"openai": llm.NewOpenAI("openai", stub.URL+"/v1", "", 5*time.Second)},
+		Providers: map[string]core.Provider{"openai": llm.NewOpenAI("openai", stub.URL+"/v1", "", 5*time.Second, 10*time.Minute)},
 		Pipeline:  core.NoopPipeline{},
 		Log:       log,
 	}
