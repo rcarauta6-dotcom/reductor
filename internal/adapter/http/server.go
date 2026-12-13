@@ -11,6 +11,16 @@ import (
 	"contextgraph/internal/core"
 )
 
+// maxRequestBytes é o limite de tamanho do corpo das requisições (10 MB).
+const maxRequestBytes = 10 * 1024 * 1024
+
+// withMaxBodyLimit limita o corpo de toda requisição a maxRequestBytes.
+func withMaxBodyLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.MaxBytesHandler(next, maxRequestBytes).ServeHTTP(w, r)
+	})
+}
+
 // Server agrupa o caso de uso e o router.
 type Server struct {
 	IC    *core.InterceptorRequisicao
@@ -23,6 +33,7 @@ type Server struct {
 func New(ic *core.InterceptorRequisicao, log *slog.Logger, build string) *Server {
 	s := &Server{IC: ic, Log: log, Build: build}
 	r := chi.NewRouter()
+	r.Use(withMaxBodyLimit)
 	r.Get("/healthz", s.healthz)
 	r.Post("/v1/chat/completions", s.chat)
 	s.R = r

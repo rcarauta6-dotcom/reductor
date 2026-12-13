@@ -6,3 +6,6 @@ _reversa_sdd/
 config.yaml
 bin/
 contextgraph-status.json
+
+# Runtime externo (hooks de telemetria/modernização de outro sistema)
+.github/modernize/

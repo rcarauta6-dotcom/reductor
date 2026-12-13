@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -177,6 +178,9 @@ func (c *Config) Validate() error {
 	if c.Listen == "" {
 		c.Listen = DefaultListen
 	}
+	if err := c.checkSelfLoop(); err != nil {
+		return err
+	}
 	if _, err := c.NonStreamTimeout(); err != nil {
 		return err
 	}
@@ -184,6 +188,26 @@ func (c *Config) Validate() error {
 		return err
 	}
 	c.normalizeReduce()
+	return nil
+}
+
+// checkSelfLoop garante que base_url não aponte para o próprio listen —
+// nesse caso o proxy se encaminharia a si mesmo em loop infinito.
+func (c *Config) checkSelfLoop() error {
+	raw := c.BaseURL
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("config: base_url %q inválido: %w", c.BaseURL, err)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("config: base_url %q não contém host/porto", c.BaseURL)
+	}
+	if strings.EqualFold(u.Host, c.Listen) {
+		return fmt.Errorf("config: base_url (%s) aponta para o próprio listen (%s) — o proxy se encaminharia a si mesmo", c.BaseURL, c.Listen)
+	}
 	return nil
 }
 

@@ -13,6 +13,6 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 checksum:
   extra_files:
-    - path: ../LICENSE
+    - path: LICENSE
 changelog:
   use: git

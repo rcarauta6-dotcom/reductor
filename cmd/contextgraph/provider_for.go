@@ -13,7 +13,7 @@ func providerFor(cfg *config.Config) core.Provider {
 	nonStream, _ := cfg.NonStreamTimeout()
 	switch cfg.Provider {
 	case "anthropic":
-		return llm.NewAnthropic(key, nonStream)
+		return llm.NewAnthropic(key, cfg.BaseURL, nonStream)
 	case "local":
 		return llm.NewLocal(cfg.BaseURL, nonStream)
 	default:
