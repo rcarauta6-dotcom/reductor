@@ -1,0 +1,10 @@
+{
+  "schema-version": 1,
+  "feature-dir": "_reversa_forward/001-proxy-openai",
+  "feature-id": "001",
+  "short-name": "proxy-openai",
+  "started-at": "2026-11-29T15:26:46-03:00",
+  "current-stage": "requirements",
+  "stages-completed": [],
+  "paused-features": []
+}

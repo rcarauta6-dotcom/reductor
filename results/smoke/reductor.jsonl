@@ -1,0 +1,2 @@
+{"status": 200, "duration_ms": 1122, "prompt_tokens": 318, "completion_tokens": 26, "total_tokens": 344, "msg": "requisicao", "time": "2026-12-07T22:46:04.347299+00:00", "provider": "omniroute", "build": "proxy", "streaming": false, "model": "agnes-2.5-flash", "task": "exp-i1"}
+{"status": 200, "duration_ms": 2577, "prompt_tokens": 318, "completion_tokens": 31, "total_tokens": 349, "msg": "requisicao", "time": "2026-12-07T22:46:10.795949+00:00", "provider": "omniroute", "build": "proxy", "streaming": false, "model": "agnes-2.5-flash", "task": "exp-i2"}

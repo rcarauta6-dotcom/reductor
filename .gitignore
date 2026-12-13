@@ -1,0 +1,8 @@
+# Reversa
+.reversa/config.user.toml
+_reversa_sdd/
+
+# ContextGraph (segredos + artefatos locais)
+config.yaml
+bin/
+contextgraph-status.json
