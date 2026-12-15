@@ -3,12 +3,9 @@ package main
 import (
 	"flag"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"strings"
-	"time"
 
 	"contextgraph/internal/opencode"
 )
@@ -169,17 +166,4 @@ func runTeardownOpenCode(args []string) {
 	if result.RollbackHint != "" {
 		fmt.Println(result.RollbackHint)
 	}
-}
-
-// healthCheck verifica se o proxy já está respondendo.
-func healthCheck(listen string) bool {
-	url := "http://" + listen + "/healthz"
-	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(url)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode == 200 && strings.Contains(string(body), "ok")
 }

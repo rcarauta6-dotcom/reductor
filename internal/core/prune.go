@@ -2,6 +2,8 @@ package core
 
 import (
 	"encoding/json"
+	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"contextgraph/internal/config"
@@ -33,9 +35,12 @@ func contentMass(content any) int {
 	}
 }
 
-// truncateRune corta um texto a no máximo n runas, sempre em fronteira
-// válida de UTF-8.
-func truncateRune(s string, n int) string {
+// truncateWord corta um texto a no máximo n runas, sempre terminando em
+// fronteira de palavra (A4): nunca deixa meio-palavra. Se n já cai numa
+// fronteira natural, preserva; senão recua até o último espaço. Sem espaço
+// nos primeiros n runas (token único, URL, identificador), corta na brava.
+// Determinístico: mesma entrada -> mesma saída.
+func truncateWord(s string, n int) string {
 	if n <= 0 {
 		return ""
 	}
@@ -43,7 +48,16 @@ func truncateRune(s string, n int) string {
 	if len(r) <= n {
 		return s
 	}
-	return string(r[:n])
+	if unicode.IsSpace(r[n]) {
+		return string(r[:n]) // fronteira exata
+	}
+	seg := r[:n]
+	for i := n - 1; i >= 1; i-- {
+		if unicode.IsSpace(seg[i]) {
+			return string(seg[:i])
+		}
+	}
+	return string(seg) // sem fronteira: token único, corte bruto
 }
 
 // truncateContent reduz o conteúdo de uma mensagem a no máximo budget runas.
@@ -52,7 +66,7 @@ func truncateRune(s string, n int) string {
 func truncateContent(content any, budget int) any {
 	switch v := content.(type) {
 	case string:
-		return truncateRune(v, budget)
+		return truncateWord(v, budget)
 	case []any:
 		out := make([]any, 0, len(v))
 		remaining := budget
@@ -68,7 +82,7 @@ func truncateContent(content any, budget int) any {
 					out = append(out, p)
 					remaining -= m
 				} else {
-					t["text"] = truncateRune(txt, remaining)
+					t["text"] = truncateWord(txt, remaining)
 					out = append(out, t)
 					remaining = 0
 				}
@@ -80,6 +94,138 @@ func truncateContent(content any, budget int) any {
 	default:
 		return content
 	}
+}
+
+// messageMass mede a massa (runas) de uma mensagem inteira: content (string
+// ou partes multipart) + arguments dos tool_calls. Contar arguments torna o
+// orçamento realista — em loops de agente, a chamada das ferramentas é o que
+// mais infla o payload (RN-A1).
+func messageMass(mm map[string]any) int {
+	m := contentMass(mm["content"])
+	if tcs, ok := mm["tool_calls"].([]any); ok {
+		for _, tc := range tcs {
+			tcm, ok := tc.(map[string]any)
+			if !ok {
+				continue
+			}
+			fn, ok := tcm["function"].(map[string]any)
+			if !ok {
+				continue
+			}
+			if args, ok := fn["arguments"].(string); ok {
+				m += utf8.RuneCountInString(args)
+			}
+		}
+	}
+	return m
+}
+
+// toolCallIDs devolve os ids de tool_call de uma mensagem assistant.
+func toolCallIDs(mm map[string]any) []string {
+	tcs, ok := mm["tool_calls"].([]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, tc := range tcs {
+		t, ok := tc.(map[string]any)
+		if !ok {
+			continue
+		}
+		if id, ok := t["id"].(string); ok && id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// toolResultID devolve o tool_call_id de uma mensagem role:"tool".
+func toolResultID(mm map[string]any) string {
+	if id, ok := mm["tool_call_id"].(string); ok {
+		return id
+	}
+	return ""
+}
+
+// reconcileToolRefs aplica a invariante de transcript (RN-A1): um
+// tool_call e o tool result correspondente sobrevivem JUNTOS ou caem
+// JUNTOS — nunca fica referência pendurada. Remove tool results sem call,
+// calls sem result, e mensagens assistant que ficaram vazias (sem content
+// e sem tool_calls). Determinístico: mesma entrada -> mesma saída.
+func reconcileToolRefs(msgs []any) []any {
+	calls := map[string]bool{}
+	results := map[string]bool{}
+	for _, a := range msgs {
+		mm, ok := a.(map[string]any)
+		if !ok {
+			continue
+		}
+		role, _ := mm["role"].(string)
+		switch role {
+		case "assistant":
+			for _, id := range toolCallIDs(mm) {
+				calls[id] = true
+			}
+		case "tool":
+			if id := toolResultID(mm); id != "" {
+				results[id] = true
+			}
+		}
+	}
+	// par sobrevive apenas se call E result estão presentes
+	keep := func(id string) bool { return calls[id] && results[id] }
+
+	out := make([]any, 0, len(msgs))
+	for _, a := range msgs {
+		mm, ok := a.(map[string]any)
+		if !ok {
+			out = append(out, a)
+			continue
+		}
+		role, _ := mm["role"].(string)
+		switch role {
+		case "assistant":
+			if tcs, has := mm["tool_calls"].([]any); has && len(tcs) > 0 {
+				filtered := make([]any, 0, len(tcs))
+				for _, tc := range tcs {
+					if t, ok := tc.(map[string]any); ok {
+						if id, ok := t["id"].(string); ok && keep(id) {
+							filtered = append(filtered, tc)
+						}
+					}
+				}
+				if len(filtered) == 0 {
+					delete(mm, "tool_calls")
+				} else {
+					mm["tool_calls"] = filtered
+				}
+			}
+			if _, has := mm["tool_calls"]; has {
+				out = append(out, mm) // ainda tem tool_calls válidos
+				continue
+			}
+			// sem tool_calls: mantém só se ainda tem content
+			empty := true
+			if c := mm["content"]; c != nil {
+				if s, ok := c.(string); ok {
+					empty = strings.TrimSpace(s) == ""
+				} else {
+					empty = false
+				}
+			}
+			if !empty {
+				out = append(out, mm)
+			}
+		case "tool":
+			id := toolResultID(mm)
+			if id != "" && keep(id) {
+				out = append(out, mm)
+			}
+		default:
+			out = append(out, mm)
+		}
+	}
+	return out
 }
 
 // PruneBody aplica a poda determinística ao corpo de chat completions.
@@ -119,7 +265,7 @@ func PruneBody(raw []byte, r config.Reduce) ([]byte, bool) {
 		}
 		role, _ := mm["role"].(string)
 		content := mm["content"]
-		mass := contentMass(content)
+		mass := messageMass(mm)
 		ms = append(ms, msg{role, content, mass})
 		total += mass
 	}
@@ -192,7 +338,7 @@ func PruneBody(raw []byte, r config.Reduce) ([]byte, bool) {
 		rebuilt = append(rebuilt, mm)
 	}
 
-	body["messages"] = rebuilt
+	body["messages"] = reconcileToolRefs(rebuilt)
 	out, err := json.Marshal(body)
 	if err != nil {
 		return raw, false

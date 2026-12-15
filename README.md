@@ -113,7 +113,8 @@ preservada a paridade de compressão em contexto multi-turno/repetitivo.
 `project_stats_reductor` (aqui só o proxy): `scripts/pareto-sweep.py` varre
 níveis de percent por modo (`--mode smart|trunc`, `--recency`, `--keep-recent`,
 `--n`), `scripts/pareto.py` monta o front (CSV/JSON → PNG) e `bench/tasks.jsonl`
-traz a tarefa-agulha `needle-01` (conteúdo repetitivo + 1 fato raro).
+traz a suíte (14 tarefas: agulhas, conversa longa, system prompt, tool result,
+código e escrita; `needle-01` = conteúdo repetitivo + 1 fato raro).
 
 Exemplo (comparar smart vs trunc na agulha, p90, recência 0.4):
 

@@ -24,6 +24,11 @@ jobs:
       - name: Test
         run: go test -race -cover ./...
 
+      - name: Coverage gate
+        run: bash scripts/coverage-gate.sh
+        env:
+          COVER_MIN: "60"
+
   release:
     if: github.event_name == 'push' && github.ref == 'refs/tags/v*'
     runs-on: ubuntu-latest

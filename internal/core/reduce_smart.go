@@ -201,6 +201,7 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 		text  string
 		mass  int
 		nsPos int // -1 se system
+		resID string // tool_call_id (mensagens role:"tool")
 	}
 	infos := make([]info, len(msgsAny))
 	total := 0
@@ -212,12 +213,16 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 		}
 		text := contentText(mm["content"])
 		role, _ := mm["role"].(string)
-		mass := utf8.RuneCountInString(text)
+		mass := messageMass(mm)
+		var resID string
+		if role == "tool" {
+			resID = toolResultID(mm)
+		}
 		if role != "system" {
-			infos[i] = info{text: text, mass: mass, nsPos: nsCount}
+			infos[i] = info{text: text, mass: mass, nsPos: nsCount, resID: resID}
 			nsCount++
 		} else {
-			infos[i] = info{text: text, mass: mass, nsPos: -1}
+			infos[i] = info{text: text, mass: mass, nsPos: -1, resID: resID}
 		}
 		total += mass
 	}
@@ -325,6 +330,16 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 	reserveMass := int(float64(oldBudget) * reservFrac)
 	salMass := oldBudget - reserveMass
 
+	// A4: guarda de saliência — o fato de topo (maior score) não é truncado
+	// se restaria menos da metade dele: é descartado inteiro e unidades
+	// menores enchem o orçamento. Meio-fato do fato mais informativo é
+	// pior que ausência; a regra é determinística (só depende de ordem e
+	// massas já calculadas).
+	var topIdx = -1
+	if n > 0 {
+		topIdx = order[0]
+	}
+
 	selected := map[int]bool{}
 	cut := map[int]int{} // idx -> runas a manter (0/ausente = inteiro)
 
@@ -336,7 +351,7 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 		case u.mass <= remA:
 			selected[idx] = true
 			remA -= u.mass
-		case remA > 0:
+		case remA > 0 && !(idx == topIdx && remA*2 < u.mass):
 			selected[idx] = true
 			cut[idx] = remA
 			remA = 0
@@ -354,7 +369,7 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 		case u.mass <= remB:
 			selected[idx] = true
 			remB -= u.mass
-		case remB > 0:
+		case remB > 0 && !(idx == topIdx && remB*2 < u.mass):
 			selected[idx] = true
 			cut[idx] = remB
 			remB = 0
@@ -370,37 +385,79 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 		byMsg[keptOld[i].msgIdx] = append(byMsg[keptOld[i].msgIdx], i)
 	}
 
+	// RN-A1: estrutura da chamada de tool. Um tool_call só é mantido se o seu
+	// tool result sobreviveu (tem >=1 unidade); e a mensagem assistant que
+	// carrega tool_calls permanece se pelo menos um call é mantido — mesmo sem
+	// unidades próprias (content vazio), para não pendurar a referência.
+	resultKept := map[int]bool{}
+	for mi, kept := range byMsg {
+		if len(kept) > 0 {
+			resultKept[mi] = true
+		}
+	}
+	callToResult := map[string]int{}
+	for i := range infos {
+		if infos[i].resID != "" {
+			callToResult[infos[i].resID] = i
+		}
+	}
+
 	newMsgs := make([]any, 0, len(infos))
 	for i := range infos {
 		if isProtected(i) {
 			newMsgs = append(newMsgs, msgsAny[i])
 			continue
 		}
-		kept, has := byMsg[i]
-		if !has {
-			continue // todas as unidades caíram: descarta a mensagem
-		}
 		orig := msgsAny[i].(map[string]any)
+		kept, hasUnits := byMsg[i]
+
+		keptToolCalls := []any{}
+		if tcs, ok := orig["tool_calls"].([]any); ok {
+			for _, tc := range tcs {
+				tcm, ok := tc.(map[string]any)
+				if !ok {
+					continue
+				}
+				cid, _ := tcm["id"].(string)
+				ri, exists := callToResult[cid]
+				if exists && resultKept[ri] {
+					keptToolCalls = append(keptToolCalls, tc)
+				}
+			}
+		}
+		if !hasUnits && len(keptToolCalls) == 0 {
+			continue // sem unidades nem calls válidas: descarta a mensagem
+		}
+
 		nm := make(map[string]any, len(orig))
 		for k, v := range orig {
 			nm[k] = v
 		}
-		var sb strings.Builder
-		for j, oi := range kept {
-			t := keptOld[oi].text
-			if c, ok := cut[oi]; ok && c > 0 && c < keptOld[oi].mass {
-				t = truncateRune(t, c)
+		if hasUnits {
+			var sb strings.Builder
+			for j, oi := range kept {
+				t := keptOld[oi].text
+				if c, ok := cut[oi]; ok && c > 0 && c < keptOld[oi].mass {
+					t = truncateWord(t, c)
+				}
+				if j > 0 {
+					sb.WriteString("\n")
+				}
+				sb.WriteString(t)
 			}
-			if j > 0 {
-				sb.WriteString("\n")
-			}
-			sb.WriteString(t)
+			nm["content"] = sb.String()
+		} else {
+			nm["content"] = "" // mantida pela estrutura do call; content esvaziado
 		}
-		nm["content"] = sb.String()
+		if len(keptToolCalls) > 0 {
+			nm["tool_calls"] = keptToolCalls
+		} else {
+			delete(nm, "tool_calls")
+		}
 		newMsgs = append(newMsgs, nm)
 	}
 
-	body["messages"] = newMsgs
+	body["messages"] = reconcileToolRefs(newMsgs)
 	out, err := json.Marshal(body)
 	if err != nil {
 		return raw, false
