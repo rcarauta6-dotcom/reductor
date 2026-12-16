@@ -1,0 +1,1 @@
+{"status": 404, "duration_ms": 7, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "error": "No active credentials for provider: openai", "msg": "requisicao", "time": "2026-12-16T01:22:00.032629+00:00", "provider": "9router", "build": "proxy", "streaming": false, "model": "agnes-2.5-flash", "task": "long-01", "rep": 1, "content_len": 0, "head": ""}

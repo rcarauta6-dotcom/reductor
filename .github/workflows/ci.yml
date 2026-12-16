@@ -22,7 +22,7 @@ jobs:
         run: go build ./...
 
       - name: Test
-        run: go test -race -cover ./...
+        run: go test -race -timeout 120s -cover ./...
 
       - name: Coverage gate
         run: bash scripts/coverage-gate.sh
@@ -44,7 +44,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Test
-        run: go test ./...
+        run: go test -timeout 120s ./...
 
       - uses: goreleaser/goreleaser-action@v6
         with:

@@ -270,7 +270,7 @@ func PruneBody(raw []byte, r config.Reduce) ([]byte, bool) {
 		total += mass
 	}
 
-	if total/4 <= r.ThresholdTokens {
+	if estimativaTokens(raw, body, total, r) <= r.ThresholdTokens {
 		return raw, false // prompt curto: nada a reduzir
 	}
 

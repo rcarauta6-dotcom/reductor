@@ -165,7 +165,7 @@ func computeIDF(corpus []string) map[string]float64 {
 	n := float64(len(corpus))
 	idf := make(map[string]float64, len(df))
 	for t, d := range df {
-		idf[t] = math.Log((n + 1) / (float64(d)+1)) + 1
+		idf[t] = math.Log((n+1)/(float64(d)+1)) + 1
 	}
 	return idf
 }
@@ -200,7 +200,7 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 	type info struct {
 		text  string
 		mass  int
-		nsPos int // -1 se system
+		nsPos int    // -1 se system
 		resID string // tool_call_id (mensagens role:"tool")
 	}
 	infos := make([]info, len(msgsAny))
@@ -226,7 +226,7 @@ func smartReduce(raw []byte, r config.Reduce) ([]byte, bool) {
 		}
 		total += mass
 	}
-	if total/4 <= r.ThresholdTokens {
+	if estimativaTokens(raw, body, total, r) <= r.ThresholdTokens {
 		return raw, false // prompt curto
 	}
 	target := int(float64(total) * float64(100-r.Percent) / 100.0)

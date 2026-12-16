@@ -63,7 +63,7 @@ func runStart(args []string) {
 
 	switch {
 	case *forceOC:
-		runStartOpenCode(cp)
+		runStartOpenCodeE(cp, nil)
 	case *forceRev:
 		runStartReversa(cp)
 	case *silent:
@@ -97,7 +97,7 @@ func runStart(args []string) {
 
 		switch n {
 		case 1:
-			runStartOpenCode(cp)
+			runStartOpenCodeE(cp, nil)
 		case 2:
 			runStartReversa(cp)
 		case 3:
@@ -113,6 +113,14 @@ func runStart(args []string) {
 }
 
 func runStartOpenCode(cfgPath string) {
+	runStartOpenCodeE(cfgPath, nil)
+}
+
+// runStartOpenCodeE é o corpo de runStartOpenCode retornando o código de
+// saída. startProxy, quando não-nil, substitui o spawn do subprocesso do
+// proxy (testes) — substitui o spawnServe real direto (não passa pelos
+// wrappers runSetupOpenCode/runSetupOpenCodeE, evitando os.Exit).
+func runStartOpenCodeE(cfgPath string, startProxy func(binPath string, flags []string, cfgPath string) error) int {
 	fmt.Println("\n>>> Integracao OpenCode")
 	fmt.Println("Vamos configurar o OpenCode para usar o proxy ContextGraph.")
 
@@ -147,18 +155,27 @@ func runStartOpenCode(cfgPath string) {
 		if parseErr == nil && idx >= 1 && idx <= len(providerNames) {
 			selected := providerNames[idx-1]
 			if selected != "" {
-				runSetupOpenCode([]string{"-p", selected, "-c", cfgPath, "--start"})
-				return
+				return runSetupOpenCodeESpawn([]string{"-p", selected, "-c", cfgPath}, startProxy)
 			}
 		}
 		if len(providerNames) > 0 {
 			fmt.Printf("Usando provedor padrao: %s\n", providerNames[0])
-			runSetupOpenCode([]string{"-p", providerNames[0], "-c", cfgPath, "--start"})
-			return
+			return runSetupOpenCodeESpawn([]string{"-p", providerNames[0], "-c", cfgPath}, startProxy)
 		}
 	}
 
-	runSetupOpenCode([]string{"-c", cfgPath, "--start"})
+	return runSetupOpenCodeESpawn([]string{"-c", cfgPath}, startProxy)
+}
+
+// runSetupOpenCodeESpawn delega para runSetupOpenCodeE com o spawn do proxy
+// forçado (equivale ao --start): quando startProxy é nil usa o spawnServe
+// real (binário real); quando não-nil (testes) usa o substituto injetado.
+func runSetupOpenCodeESpawn(args []string, startProxy func(binPath string, flags []string, cfgPath string) error) int {
+	sp := startProxy
+	if sp == nil {
+		sp = func(binPath string, flags []string, _ string) error { return spawnServe(binPath, flags) }
+	}
+	return runSetupOpenCodeE(append(args, "--start"), sp)
 }
 
 func runStartReversa(cfgPath string) {

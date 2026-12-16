@@ -16,7 +16,7 @@ build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY) ./cmd/contextgraph
 
 test:
-	go test $(PKG)
+	go test -timeout 120s $(PKG)
 
 vet:
 	go vet $(PKG)

@@ -7,30 +7,37 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
+	os.Exit(runCLI(os.Args))
+}
+
+// runCLI despacha argv[1] para o subcomando e devolve o código de saída
+// (2 em uso/comando desconhecido, conforme o contrato atual do main).
+func runCLI(argv []string) int {
+	if len(argv) < 2 {
 		usage()
-		os.Exit(2)
+		return 2
 	}
-	switch os.Args[1] {
+	switch argv[1] {
 	case "init":
-		runInit(os.Args[2:])
+		runInit(argv[2:])
 	case "serve":
-		runServe(os.Args[2:])
+		runServe(argv[2:])
 	case "setup-opencode":
-		runSetupOpenCode(os.Args[2:])
+		runSetupOpenCode(argv[2:])
 	case "teardown-opencode":
-		runTeardownOpenCode(os.Args[2:])
+		runTeardownOpenCode(argv[2:])
 	case "start":
-		runStart(os.Args[2:])
+		runStart(argv[2:])
 	case "status":
-		runStatus(os.Args[2:])
+		runStatus(argv[2:])
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "comando desconhecido: %q\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "comando desconhecido: %q\n", argv[1])
 		usage()
-		os.Exit(2)
+		return 2
 	}
+	return 0
 }
 
 func usage() {

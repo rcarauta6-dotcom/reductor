@@ -38,18 +38,24 @@ type Reduce struct {
 	KeepSystem      bool    `yaml:"keep_system"`
 	KeepRecent      int     `yaml:"keep_recent"`
 	Recency         float64 `yaml:"recency"`
+	// Metering liga a medição real de tokens (tiktoken) no lugar da
+	// estimativa chars/4 para o gatilho de ThresholdTokens.
+	Metering bool `yaml:"metering"`
+	// GraphPath é o arquivo SQLite do grafo de conhecimento (Parte 2);
+	// vazio = grafo só em memória (sem persistência).
+	GraphPath string `yaml:"graph_path"`
 }
 
 // Config é o estado único da Parte 1 (stateless, sem banco).
 type Config struct {
-	Provider         string            `yaml:"provider"`
-	BaseURL          string            `yaml:"base_url"`
-	Listen           string            `yaml:"listen"`
+	Provider         string              `yaml:"provider"`
+	BaseURL          string              `yaml:"base_url"`
+	Listen           string              `yaml:"listen"`
 	Keys             map[string][]string `yaml:"keys"`
-	TimeoutNonStream string            `yaml:"timeout_non_stream"`
-	TimeoutStream    string            `yaml:"timeout_stream"`
-	LogLevel         string            `yaml:"log_level"`
-	Reduce           Reduce            `yaml:"reduce"`
+	TimeoutNonStream string              `yaml:"timeout_non_stream"`
+	TimeoutStream    string              `yaml:"timeout_stream"`
+	LogLevel         string              `yaml:"log_level"`
+	Reduce           Reduce              `yaml:"reduce"`
 }
 
 const (

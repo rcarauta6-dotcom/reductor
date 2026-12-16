@@ -16,7 +16,7 @@ PROFILE="${TMPDIR:-/tmp}/contextgraph-cover-$$.out"
 trap 'rm -f "$PROFILE"' EXIT
 
 echo "== gate de cobertura (statements, piso ${COVER_MIN}%) =="
-if ! go test -coverprofile="$PROFILE" ./...; then
+if ! go test -timeout 120s -coverprofile="$PROFILE" ./...; then
   echo "FAIL: tests não passaram (sem medir cobertura)"
   exit 1
 fi

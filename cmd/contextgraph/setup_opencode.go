@@ -5,15 +5,25 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 
 	"contextgraph/internal/opencode"
 )
 
-// runSetupOpenCode implementa `contextgraph setup-opencode`.
-// Fluxo: extrai TODOS os provedores do OpenCode → gera config.yaml completa
-// (com todas as chaves) → marca o provedor selecionado para rotear pelo proxy.
+// runSetupOpenCode implementa `contextgraph setup-opencode`: sai com código
+// 1 em caso de falha (erro de leitura/seleção/escrita ou de Setup).
 func runSetupOpenCode(args []string) {
+	if code := runSetupOpenCodeE(args, nil); code != 0 {
+		os.Exit(code)
+	}
+}
+
+// runSetupOpenCodeE é o corpo de runSetupOpenCode retornando o código de
+// saída. startProxy, quando não-nil, substitui o spawn do subprocesso do
+// proxy (testes): recebe o caminho do binário, as flags e o config.
+func runSetupOpenCodeE(args []string, startProxy func(binPath string, flags []string, cfgPath string) error) int {
 	fs := flag.NewFlagSet("setup-opencode", flag.ExitOnError)
 	cfgPath := fs.String("c", "config.yaml", "caminho da config do ContextGraph a gerar")
 	provider := fs.String("p", "", "nome do provedor no OpenCode (padrão: primeiro encontrado)")
@@ -29,7 +39,7 @@ func runSetupOpenCode(args []string) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "aviso: nao foi possivel ler provedores do OpenCode: %v\n", err)
 		fmt.Fprintln(os.Stderr, "  passe --p <provedor> e --c <config.yaml> manualmente.")
-		os.Exit(1)
+		return 1
 	}
 
 	// Seleciona o provedor padrão: ja marcado > primeiro com apiKey.
@@ -39,7 +49,7 @@ func runSetupOpenCode(args []string) {
 	}
 	if selectedProvider == "" {
 		fmt.Fprintln(os.Stderr, "erro: nenhum provedor com baseURL+apiKey encontrado no OpenCode.")
-		os.Exit(1)
+		return 1
 	}
 
 	proxyBase := "http://" + strings.TrimRight(*listen, "/") + "/v1"
@@ -67,19 +77,19 @@ func runSetupOpenCode(args []string) {
 	if !*dryRun {
 		if err := opencode.WriteProxyConfig(all, selectedProvider, *cfgPath); err != nil {
 			fmt.Fprintf(os.Stderr, "erro ao gerar config: %v\n", err)
-			os.Exit(1)
+			return 1
 		}
 		fmt.Printf("  ✅ %s gerada com %d provedor(es)\n", *cfgPath, len(all.Providers))
 	} else {
 		fmt.Printf("\n  [dry-run] %s seria gerada.\n", *cfgPath)
-		return
+		return 0
 	}
 
 	// Marca o OpenCode para rotear pelo proxy.
 	result, err := opencode.Setup(proxyBase, selectedProvider, "")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "erro: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	fmt.Println()
@@ -93,7 +103,16 @@ func runSetupOpenCode(args []string) {
 	}
 
 	// Inicia o proxy automaticamente se solicitado ou se não estiver rodando.
+	// Guarda anti-loop: sob "go test" o binário é .test. Se um startProxy
+	// foi injetado (testes), spawn é seguro (não é subprocesso real). Mas
+	// quando startProxy é nil (spawn real), nunca dispare abreviado de
+	// .test — reexecutaria a suíte inteira em loop (fork bomb). Testes
+	// devem sempre injetar startProxy; caminho nil sob .test só avisa.
 	if *autoStart || shouldAutoStart() {
+		if startProxy == nil && ehBinarioDeTeste(os.Args[0]) {
+			fmt.Fprintln(os.Stderr, "aviso: sob teste (binario .test) o proxy nao e iniciado automaticamente; rode 'contextgraph serve' separadamente.")
+			return 0
+		}
 		fmt.Println()
 		fmt.Println("Iniciando proxy...")
 		// Usa caminho absoluto para evitar problemas de resolução de caminho.
@@ -103,17 +122,21 @@ func runSetupOpenCode(args []string) {
 				binPath = abs + "/" + binPath
 			}
 		}
-		cmd := exec.Command(binPath, "serve", "-c", *cfgPath)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		cmd.Env = os.Environ()
-		if err := cmd.Start(); err != nil {
+		flags := []string{"serve", "-c", *cfgPath}
+		if startProxy != nil {
+			if err := startProxy(binPath, flags, *cfgPath); err != nil {
+				fmt.Fprintf(os.Stderr, "aviso: nao conseguiu iniciar o proxy: %v\n", err)
+				fmt.Println("Rode manualmente: ./bin/contextgraph serve")
+			} else {
+				fmt.Printf("  ✅ proxy iniciado em %s\n", proxyBase)
+				fmt.Printf("  Para parar: ./bin/contextgraph teardown-opencode %s e feche a janela do proxy.\n", selectedProvider)
+			}
+		} else if err := spawnServe(binPath, flags); err != nil {
 			fmt.Fprintf(os.Stderr, "aviso: nao conseguiu iniciar o proxy: %v\n", err)
 			fmt.Println("Rode manualmente: ./bin/contextgraph serve")
 		} else {
-			fmt.Printf("  ✅ proxy iniciado em %s (PID %d)\n", proxyBase, cmd.Process.Pid)
-			fmt.Printf("  Para parar: kill %d ou ./bin/contextgraph teardown-opencode %s\n", cmd.Process.Pid, selectedProvider)
-			fmt.Println("              e feche esta janela.")
+			fmt.Printf("  ✅ proxy iniciado em %s\n", proxyBase)
+			fmt.Printf("  Para parar: ./bin/contextgraph teardown-opencode %s e feche a janela do proxy.\n", selectedProvider)
 		}
 	} else {
 		fmt.Println()
@@ -123,6 +146,41 @@ func runSetupOpenCode(args []string) {
 		fmt.Println(`     "compaction": {"auto": false}`)
 		fmt.Println("  3. Reinicie o OpenCode — as chamadas fluirão pelo proxy.")
 	}
+	return 0
+}
+
+// ehBinarioDeTeste indica que o caminho é o binário de teste ("go test").
+// Sob "go test", os.Args[0] é o binário .test: disparar "serve" nele
+// reexecuta a suíte inteira em loop (fork bomb) — nunca spawne um .test.
+func ehBinarioDeTeste(binPath string) bool {
+	base := filepath.Base(binPath)
+	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
+}
+
+// spawnServe inicia o proxy como subprocesso desacoplado (herda stdout/stderr).
+func spawnServe(binPath string, flags []string) error {
+	if ehBinarioDeTeste(binPath) {
+		return fmt.Errorf("binario de teste nao pode ser spawnado como proxy: %s", binPath)
+	}
+	cmd := exec.Command(binPath, flags...)
+	// Desacoplado de verdade: nova sessão (sem terminal de controle) e
+	// stdin nil — o filho sobrevive ao pai (setup/start) e a qualquer
+	// fechamento de terminal. Stdout/stderr vão para um arquivo de log
+	// próprio, nunca para o pipe do pai (pipe fechado = SIGPIPE = proxy
+	// morto na primeira chamada). O proxy só morre com SIGINT/SIGTERM.
+	// Setsid é Unix; este binário é distribuído para linux/darwin.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdin = nil
+	if logFile, err := os.OpenFile("contextgraph-proxy.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		defer logFile.Close()
+		cmd.Stdout = logFile
+		cmd.Stderr = logFile
+	} else {
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	}
+	cmd.Env = os.Environ()
+	return cmd.Start()
 }
 
 // shouldAutoStart retorna true quando o comando foi chamado via start --oc
@@ -138,6 +196,14 @@ func shouldAutoStart() bool {
 
 // runTeardownOpenCode remove a marcacao do ContextGraph da config do OpenCode.
 func runTeardownOpenCode(args []string) {
+	if code := runTeardownOpenCodeE(args); code != 0 {
+		os.Exit(code)
+	}
+}
+
+// runTeardownOpenCodeE é o corpo de runTeardownOpenCode retornando o código
+// de saída (testabilidade).
+func runTeardownOpenCodeE(args []string) int {
 	fs := flag.NewFlagSet("teardown-opencode", flag.ExitOnError)
 	provider := fs.String("p", "", "provedor a remover (padrao: procura o marcado)")
 	dryRun := fs.Bool("d", false, "mostra o que seria feito sem alterar nada")
@@ -152,13 +218,13 @@ func runTeardownOpenCode(args []string) {
 
 	if *dryRun {
 		fmt.Println("\n[dry-run] nenhuma alteracao foi feita.")
-		return
+		return 0
 	}
 
 	result, err := opencode.Teardown(pName)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "erro: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	fmt.Println()
@@ -166,4 +232,5 @@ func runTeardownOpenCode(args []string) {
 	if result.RollbackHint != "" {
 		fmt.Println(result.RollbackHint)
 	}
+	return 0
 }
